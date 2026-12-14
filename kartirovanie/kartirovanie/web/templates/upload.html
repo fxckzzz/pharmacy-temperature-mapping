@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% block title %}Загрузка логгеров · Картирование{% endblock %}
+
+{% macro period(f) -%}
+  {% if f.first_at %}{{ f.first_at|ru_dt }} – {{ f.last_at|ru_dt }}{% endif %}
+{%- endmacro %}
+
+{% block top %}
+  <div class="top-row">
+    <a class="back" href="/">‹ Аптеки</a>
+  </div>
+  <h1>Загрузка логгеров</h1>
+{% endblock %}
+
+{% block main %}
+  <section class="card">
+    <form method="post" action="/upload" enctype="multipart/form-data" class="upload">
+      <label class="f">
+        <span class="lbl">Файлы выгрузки за день, все сразу (.xls)</span>
+        <input type="file" name="files" multiple accept=".xls,.xlsx,.txt,.csv" required>
+      </label>
+      <button class="btn primary big">Загрузить и разложить</button>
+    </form>
+    <p class="hint">Сайт сам найдёт аптеку и точку по номеру логгера и времени установки.</p>
+  </section>
+
+  {% if batch %}
+    <h2 class="section">Загружено: {{ plural(batch|length, "файл", "файла", "файлов") }}</h2>
+    <ul class="files">
+      {% for f in batch %}
+        <li class="file {{ 'bad' if f.error else ('ok' if f.places else 'warn') }}">
+          <span class="file-name">{{ f.name }}</span>
+          {% if f.error %}
+            <span class="file-err">{{ f.error }}</span>
+          {% else %}
+            <span class="file-meta">логгер {{ f.logger }} · {{ period(f) }}</span>
+            {% for p in f.places %}<span class="file-place">→ {{ p }}</span>{% endfor %}
+            {% if not f.places %}<span class="file-place none">Без пары — назначьте ниже</span>{% endif %}
+            {% for h in f.hints %}<span class="file-err">{{ h }}</span>{% endfor %}
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  <h2 class="section" id="unmatched">Без пары</h2>
+  {% if unmatched %}
+    <p class="hint">Файлы, для которых не нашлась точка. Обычно это опечатка в номере логгера
+      или во времени установки. Выберите точку вручную.</p>
+    {% for f in unmatched %}
+      <section class="card file-card">
+        <div class="file-name">{{ f.name }}</div>
+        <div class="file-meta">логгер {{ f.logger }} · {{ period(f) }}</div>
+        {% if f.candidates %}
+          <form method="post" action="/files/{{ f.id }}/assign" class="assign">
+            <select name="target" required aria-label="Точка для файла {{ f.name }}">
+              <option value="">Выберите аптеку и точку…</option>
+              {% for c in f.candidates %}
+                <option value="{{ c.value }}">{{ c.label }}</option>
+              {% endfor %}
+            </select>
+            <button class="btn primary">Назначить</button>
+          </form>
+        {% else %}
+          <p class="msg warn">В дни записи этого файла аптек нет. Проверьте дату выезда в карточке аптеки.</p>
+        {% endif %}
+      </section>
+    {% endfor %}
+  {% else %}
+    <p class="empty">Все загруженные файлы разложены по точкам.</p>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,174 @@
+{% extends "base.html" %}
+
+{% block title %}Схема · {{ v.name or "Новая аптека" }} · Картирование{% endblock %}
+{% block main_class %}{{ "wide" if data else "" }}{% endblock %}
+{% block head %}
+  {% if data %}
+    <script src="/static/vendor/fabric-5.3.0.min.js" defer></script>
+    <script src="/static/scheme.js" defer></script>
+  {% endif %}
+{% endblock %}
+
+{% macro plan_form(label="Загрузить план") -%}
+  <form method="post" action="/visit/{{ v.id }}/scheme/plan" enctype="multipart/form-data" class="upload">
+    <input type="file" name="file" required
+           accept=".docx,image/*,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+    <button class="btn primary big">{{ label }}</button>
+  </form>
+{%- endmacro %}
+
+{% block top %}
+  <div class="top-row">
+    <a class="back" href="/visit/{{ v.id }}#scheme">‹ Аптека</a>
+    <span id="save-status" class="save-status" aria-live="polite"></span>
+  </div>
+  <h1>Схема · {{ v.name or "Новая аптека" }}</h1>
+{% endblock %}
+
+{% block main %}
+  {% if err == "noplan" %}
+    <div class="msg warn">Не нашёл план в этом файле. Пришлите Word с картинкой плана (как присылает аптека)
+      или фото плана (jpg, png).</div>
+  {% endif %}
+
+  {% if cands %}
+    {# ---------- в Word несколько аптек: выбрать свою ---------- #}
+    <section class="card">
+      <h2>Какая аптека наша?</h2>
+      <p class="hint">В файле {{ plural(cands|length, "план", "плана", "планов") }}. Нажмите на нужный.</p>
+      <div class="cands">
+        {% for c in cands %}
+          <form method="post" action="/visit/{{ v.id }}/scheme/choose" class="cand">
+            <input type="hidden" name="k" value="{{ c.k }}">
+            <button class="cand-btn">
+              <img src="/visit/{{ v.id }}/scheme/candidate/{{ c.k }}.png" alt="" loading="lazy">
+              <span>{{ c.caption }}</span>
+            </button>
+          </form>
+        {% endfor %}
+      </div>
+      <form method="post" action="/visit/{{ v.id }}/scheme/choose" class="add">
+        <input type="hidden" name="k" value="0">
+        <button class="btn ghost">Отмена — загрузить другой файл</button>
+      </form>
+    </section>
+
+  {% elif not data %}
+    {# ---------- плана ещё нет ---------- #}
+    <section class="card">
+      <h2>Загрузите план аптеки</h2>
+      <p class="hint">Word, который присылает аптека («План помещения аптеки № …»), или фото плана.
+        Если в файле несколько аптек — сайт спросит, какая ваша. Белые поля сайт обрежет сам.</p>
+      {{ plan_form() }}
+    </section>
+    <section class="card">
+      <h2>Плана ещё нет?</h2>
+      <p class="hint">Рисуйте прямо в аптеке на чистом листе: стены — инструментом «Комната» (протяните пальцем).
+        План от аптеки можно подложить потом кнопкой «Заменить план» — нарисованное останется.</p>
+      <form method="post" action="/visit/{{ v.id }}/scheme/blank">
+        <button class="btn big wide-btn">Начать без плана</button>
+      </form>
+    </section>
+
+  {% else %}
+    {# ---------- редактор ---------- #}
+    <div class="plan-acts">
+      <form method="post" action="/visit/{{ v.id }}/scheme/plan" enctype="multipart/form-data" id="replace-plan">
+        <label class="btn ghost small-btn">Заменить план
+          <input type="file" name="file" required class="vh"
+                 accept=".docx,image/*,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label>
+      </form>
+      <form method="post" action="/visit/{{ v.id }}/scheme/delete" id="drop-plan">
+        <button class="btn ghost danger small-btn">Удалить план</button>
+      </form>
+    </div>
+    <div class="sch-tools" role="toolbar" aria-label="Инструменты">
+      <div class="sch-row" id="modes">
+        <button class="tool" data-mode="move" aria-pressed="true" title="Двигать, растягивать, поворачивать">✋ Двигать</button>
+        <button class="tool tool-main" data-mode="logger" title="Нажмите на место, где стоит логгер, и введите номер">＋ Логгер</button>
+        <button class="tool" data-mode="pencil" title="Рисовать от руки">✏️ Карандаш</button>
+        <button class="tool" data-mode="line" title="Прямая линия">╱ Линия</button>
+        <button class="tool" data-mode="room" title="Комната: протяните пальцем — стены как у коллег">⬜ Комната</button>
+        <button class="tool" data-mode="rect" title="Прямоугольник">▭ Рамка</button>
+        <button class="tool" data-mode="text" title="Нажмите на схему и напишите текст">T Текст</button>
+        <button class="tool" data-mode="white" title="Белая заплатка: скрыть лишнее на плане">◻ Замазать</button>
+        <button class="tool" data-mode="erase" title="Нажмите на то, что нужно стереть">⌫ Ластик</button>
+      </div>
+      <div class="sch-row">
+        <span class="seg small" role="group" aria-label="Толщина">
+          <button class="tool" data-thick="2" aria-pressed="true">Тонко</button>
+          <button class="tool" data-thick="5">Толсто</button>
+          <button class="tool" data-thick="12" title="Толщина стены — для перегородок линией">Стена</button>
+        </span>
+        <button class="tool" id="undo" title="Отменить (⌘Z)" aria-label="Отменить">↶</button>
+        <button class="tool" id="redo" title="Вернуть (⇧⌘Z)" aria-label="Вернуть">↷</button>
+        <button class="tool" id="zoom-out" aria-label="Уменьшить">−</button>
+        <button class="tool" id="zoom-in" aria-label="Увеличить">+</button>
+        <button class="tool" id="zoom-fit" title="Весь план">⤢ Весь план</button>
+      </div>
+    </div>
+
+    <div class="sch-layout">
+      <div class="sch-main">
+        <div id="wrap" class="sch-wrap"><canvas id="cv"></canvas></div>
+        <p class="hint sch-help">«＋ Логгер» — нажмите на место, где стоит логгер, и введите номер: точка сразу появится
+          и в карточке аптеки. «Комната» — протяните пальцем по диагонали, получатся стены; перегородку — «Линия» + «Стена»,
+          проём под дверь — «Замазать». Двумя пальцами — приблизить. В режиме «Двигать» тяните пустое место, чтобы
+          сдвинуть план. Нажмите на значок, чтобы изменить или удалить его.</p>
+        <section id="sel" class="card sch-sel" hidden></section>
+      </div>
+
+      <div class="sch-side">
+        <details class="card" open>
+          <summary><h2>Точки логгеров</h2></summary>
+          <p class="hint">Нажмите точку, чтобы поставить её на схему, и перетащите на место.
+            ★ — рекомендованная точка для отчёта (одна на помещение и на холодильник). Без ★ сайт выберет сам по цифрам.</p>
+          <ul id="tray" class="tray"></ul>
+        </details>
+
+        <details class="card" open>
+          <summary><h2>Значки</h2></summary>
+          <div id="palette" class="palette"></div>
+        </details>
+
+        <section class="card">
+          <h2>Обозначения</h2>
+          <p class="hint">Номера ставятся сами по тому, что есть на схеме. Так они попадут под схему в Word.</p>
+          <ul id="legend" class="legend"></ul>
+        </section>
+
+        <section class="card">
+          <h2>Как будет в документах</h2>
+          <ul class="links">
+            <li><a href="/visit/{{ v.id }}/scheme/preview/protocol.png" target="_blank" rel="noopener" data-preview>Схема для протокола (все точки)</a></li>
+            <li><a href="/visit/{{ v.id }}/scheme/preview/report.png" target="_blank" rel="noopener" data-preview>Схема для отчёта (рекомендованные точки)</a></li>
+          </ul>
+        </section>
+      </div>
+    </div>
+
+    {# окошко «＋ Логгер»: где стоит и номер — точка сразу записывается в карточку #}
+    <div id="lg" class="sheet" hidden role="dialog" aria-labelledby="lg-h">
+      <form id="lg-form" autocomplete="off" novalidate>
+        <h3 id="lg-h">Логгер на это место</h3>
+        <label class="f"><span class="lbl">Где стоит</span><select name="where" id="lg-where"></select></label>
+        <label class="f" id="lg-room-f"><span class="lbl">Название помещения</span>
+          <input type="text" name="room_name" placeholder="Торговый зал"></label>
+        <label class="f" id="lg-shelf-f"><span class="lbl">Полка (считаем сверху)</span>
+          <input type="text" name="shelf" inputmode="numeric" placeholder="1"></label>
+        <label class="f"><span class="lbl">Логгер №</span>
+          <input type="text" name="logger" inputmode="numeric" placeholder="5 цифр с логгера"></label>
+        <label class="f" id="lg-h-f"><span class="lbl">Высота, м</span>
+          <input type="text" name="height" inputmode="decimal" placeholder="как у прошлой точки (1,6)"></label>
+        <p class="msg err" id="lg-err" role="alert"></p>
+        <div class="sel-row">
+          <button class="btn primary" id="lg-ok">Поставить</button>
+          <button type="button" class="btn ghost" id="lg-cancel">Отмена</button>
+        </div>
+      </form>
+    </div>
+    <div id="notice" class="msg warn sch-notice" role="status"></div>
+
+    <script type="application/json" id="scheme-data">{{ data|tojson }}</script>
+  {% endif %}
+{% endblock %}

@@ -1,0 +1,6 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    { "label": "Установить библиотеки", "type": "shell", "command": "python3 -m pip install -r requirements.txt pytest" }
+  ]
+}

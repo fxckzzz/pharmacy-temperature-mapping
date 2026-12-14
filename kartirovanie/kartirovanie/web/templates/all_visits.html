@@ -1,0 +1,19 @@
+{# Кусок для блока «Все аптеки» на главной: GET /visits/all?q=&offset= (вставляет static/app.js) #}
+{% if rows %}
+  <ul class="visits">
+    {% for v in rows %}
+      <li>
+        <a class="visit" href="/visit/{{ v.id }}">
+          <span class="visit-time">{{ v.started_at|ru_d }}</span>
+          <span class="visit-name">{{ v.name or "Без названия" }}</span>
+          {% if v.address %}<span class="visit-addr">{{ v.address }}</span>{% endif %}
+          {% if v.ready %}<span class="visit-meta ready">✓ Документы готовы</span>
+          {% else %}<span class="visit-meta">Документы не собраны</span>{% endif %}
+        </a>
+      </li>
+    {% endfor %}
+  </ul>
+{% elif first %}
+  <p class="empty">{{ "Ничего не найдено" if q else "Аптек пока нет" }}</p>
+{% endif %}
+{% if more %}<button type="button" class="btn more" data-more="{{ more }}">Показать ещё</button>{% endif %}

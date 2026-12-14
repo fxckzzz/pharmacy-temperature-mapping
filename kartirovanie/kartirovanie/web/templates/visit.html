@@ -1,0 +1,274 @@
+{% extends "base.html" %}
+
+{# ---------- поля бланка: сохраняются сами (static/app.js) ---------- #}
+
+{% macro field(label, kind, id, name, value, type="text", extra="", cls="") -%}
+  <label class="f {{ cls }}" data-msg>
+    <span class="lbl">{{ label }}</span>
+    <input type="{{ type }}" value="{{ value if value is not none else '' }}"
+           data-save="/api/{{ kind }}/{{ id }}" data-field="{{ name }}" {{ extra|safe }}>
+    <span class="msg"></span>
+  </label>
+{%- endmacro %}
+
+{% macro toggle(label, kind, id, name, value) -%}
+  {% set g = kind ~ "-" ~ id ~ "-" ~ name %}
+  <div class="tg" data-msg>
+    <span class="lbl">{{ label }}</span>
+    <span class="seg">
+      {% for val, text, on in (("+", "+", value == 1), ("-", "−", value == 0)) %}
+        <input type="radio" id="{{ g }}-{{ loop.index }}" name="{{ g }}" value="{{ val }}"
+               data-save="/api/{{ kind }}/{{ id }}" data-field="{{ name }}"
+               data-was="{{ 1 if on else 0 }}" {{ "checked" if on }}>
+        <label for="{{ g }}-{{ loop.index }}">{{ text }}</label>
+      {% endfor %}
+    </span>
+    <span class="msg"></span>
+  </div>
+{%- endmacro %}
+
+{% macro choice(label, kind, id, name, value, options) -%}
+  {% set g = kind ~ "-" ~ id ~ "-" ~ name %}
+  <div class="f" data-msg>
+    <span class="lbl">{{ label }}</span>
+    <span class="seg wide">
+      {% for val, text in options %}
+        <input type="radio" id="{{ g }}-{{ loop.index }}" name="{{ g }}" value="{{ val }}"
+               data-save="/api/{{ kind }}/{{ id }}" data-field="{{ name }}"
+               data-was="{{ 1 if value == val else 0 }}" {{ "checked" if value == val }}>
+        <label for="{{ g }}-{{ loop.index }}">{{ text }}</label>
+      {% endfor %}
+    </span>
+    <span class="msg"></span>
+  </div>
+{%- endmacro %}
+
+{% macro delete_btn(action, question) -%}
+  <form method="post" action="{{ action }}" class="del" data-confirm="{{ question }}">
+    <button class="btn ghost icon" aria-label="Удалить" title="Удалить">×</button>
+  </form>
+{%- endmacro %}
+
+{% macro logger_row(kind, row, anchor, first_label, first_field, first_value, first_extra) -%}
+  <div class="pt" id="{{ anchor }}" data-msg data-row>
+    {{ field(first_label, kind, row.id, first_field, first_value, extra=first_extra, cls="code") }}
+    {{ field("Логгер №", kind, row.id, "logger", row.logger,
+             extra='inputmode="numeric" autocomplete="off" placeholder="5 цифр"', cls="logger") }}
+    {{ delete_btn("/" ~ kind ~ "/" ~ row.id ~ "/delete", "Удалить эту строку?") }}
+    {{ field("Установлен", kind, row.id, "installed_at", row.installed_at, type="datetime-local", cls="when") }}
+    {% if kind == "point" %}
+      {{ field("Высота, м", kind, row.id, "height", row.height|temp,
+               extra='inputmode="decimal" autocomplete="off" placeholder="1,6"', cls="height") }}
+    {% endif %}
+    <div class="msg warn">{{ row.warnings|join("\n") }}</div>
+  </div>
+{%- endmacro %}
+
+{% block title %}{{ v.name or "Новая аптека" }} · Картирование{% endblock %}
+
+{% block top %}
+  <div class="top-row">
+    <a class="back" href="/?day={{ day }}">‹ Аптеки</a>
+    <span id="save-status" class="save-status" aria-live="polite"></span>
+  </div>
+  <h1 id="visit-title" data-fallback="Новая аптека">{{ v.name or "Новая аптека" }}</h1>
+{% endblock %}
+
+{% block main %}
+  {# ---------- организация ---------- #}
+  <section class="card" id="org">
+    <h2>Организация</h2>
+    {{ choice("Тестирование", "visit", v.id, "season", v.season,
+              (("теплое", "На тёплое"), ("холодное", "На холодное"))) }}
+    {{ field("Наименование организации", "visit", v.id, "name", v.name,
+             extra='data-mirror="#visit-title" autocomplete="off"') }}
+    {{ field("Адрес организации", "visit", v.id, "address", v.address, extra='autocomplete="off"') }}
+    {{ field("Дата и время проведения", "visit", v.id, "started_at", v.started_at, type="datetime-local") }}
+    {{ field("Должность и ФИО представителя объекта", "visit", v.id, "representative", v.representative,
+             extra='autocomplete="off"') }}
+    {{ field("Год постройки", "visit", v.id, "build_year", v.build_year, extra='inputmode="numeric"') }}
+    {{ field("Материал стен", "visit", v.id, "wall_material", v.wall_material) }}
+    {{ field("Осуществляемая деятельность", "visit", v.id, "activity", v.activity) }}
+  </section>
+
+  {# ---------- помещения ---------- #}
+  <h2 class="section" id="rooms">Помещения</h2>
+  {% for r in v.rooms %}
+    {% set fallback = "Помещение " ~ loop.index %}
+    <section class="card" id="room-{{ r.id }}">
+      <div class="card-h">
+        <h3 class="room-title-{{ r.id }}" data-fallback="{{ fallback }}">{{ r.name or fallback }}</h3>
+        {{ delete_btn("/room/" ~ r.id ~ "/delete", "Удалить помещение «" ~ (r.name or fallback) ~ "» со всеми точками?") }}
+      </div>
+      {{ field("Название и номер кабинета, отделение", "room", r.id, "name", r.name,
+               extra='data-mirror=".room-title-' ~ r.id ~ '" autocomplete="off"') }}
+      {{ toggle("Наличие окон", "room", r.id, "windows", r.windows) }}
+      {{ toggle("Наличие системы отопления", "room", r.id, "heating", r.heating) }}
+      {{ toggle("Наличие приточно-вытяжной вентиляции", "room", r.id, "ventilation", r.ventilation) }}
+      {{ field("Кондиционер модель, марка", "room", r.id, "ac_model", r.ac_model, extra='autocomplete="off"') }}
+      {{ choice("Кондиционер", "room", r.id, "ac_type", r.ac_type,
+                (("напольный", "напольный"), ("настенный", "настенный"), ("мобильный", "мобильный"))) }}
+      {{ field("t на момент установки, °C", "room", r.id, "t_install", r.t_install|temp,
+               extra='inputmode="decimal" autocomplete="off"', cls="short") }}
+
+      <h4>Логгеры в помещении</h4>
+      {% for p in r.points %}
+        {{ logger_row("point", p, "point-" ~ p.id, "Точка", "code", p.code, 'autocomplete="off"') }}
+      {% endfor %}
+      <form method="post" action="/room/{{ r.id }}/points" class="add">
+        <button class="btn">+ Точка</button>
+      </form>
+    </section>
+  {% endfor %}
+  <form method="post" action="/visit/{{ v.id }}/rooms" class="add">
+    <button class="btn primary">+ Помещение</button>
+  </form>
+
+  {# ---------- холодильники ---------- #}
+  <h2 class="section" id="fridges">Холодильники</h2>
+  {% set cold = v.season == "холодное" %}
+  {% if cold %}
+    <p class="hint">На холодное холодильники не тестируются. Номер, марка и сер. № попадут в протокол
+      как оборудование аптеки; полки и тест на отключение не нужны.</p>
+  {% endif %}
+  {% for f in v.fridges %}
+    <section class="card" id="fridge-{{ f.id }}">
+      <div class="card-h">
+        <h3>Холодильник №<input class="num" type="text" inputmode="numeric" value="{{ f.number or '' }}"
+              data-save="/api/fridge/{{ f.id }}" data-field="number" data-msg-target="#fridge-{{ f.id }}-msg"
+              aria-label="Номер холодильника"></h3>
+        {{ delete_btn("/fridge/" ~ f.id ~ "/delete", "Удалить холодильник №" ~ (f.number or "") ~ " с полками?") }}
+      </div>
+      <span class="msg" id="fridge-{{ f.id }}-msg"></span>
+      {{ field("сер. №", "fridge", f.id, "serial", f.serial, extra='autocomplete="off"') }}
+      {{ field("Марка, модель", "fridge", f.id, "model", f.model, extra='autocomplete="off"') }}
+      {% if not cold %}
+      {{ choice("t требуемая по приказу", "fridge", f.id, "mode", f.mode,
+                (("2-8", "+2…+8 °C"), ("8-15", "+8…+15 °C"))) }}
+      {{ field("t на момент установки по термометру, °C", "fridge", f.id, "t_thermometer", f.t_thermometer|temp,
+               extra='inputmode="decimal" autocomplete="off" placeholder="не работает — оставьте пустым"') }}
+      {{ field("Кол-во полок", "fridge", f.id, "shelves_count", f.shelves_count,
+               extra='inputmode="numeric" autocomplete="off"', cls="short") }}
+      {{ field("Наполняемость на момент установки", "fridge", f.id, "fill", f.fill, extra='autocomplete="off"') }}
+      <label class="f" data-msg>
+        <span class="lbl">Стоит в помещении</span>
+        <select data-save="/api/fridge/{{ f.id }}" data-field="room_id">
+          <option value="">—</option>
+          {% for r in v.rooms %}
+            {% set fallback = "Помещение " ~ loop.index %}
+            <option value="{{ r.id }}" class="room-title-{{ r.id }}" data-fallback="{{ fallback }}"
+                    {{ "selected" if f.room_id == r.id }}>{{ r.name or fallback }}</option>
+          {% endfor %}
+        </select>
+        <span class="msg"></span>
+      </label>
+
+      <h4>Логгер выставлен на полке</h4>
+      {% for s in f.shelves %}
+        {{ logger_row("shelf", s, "shelf-" ~ s.id, "Полка", "shelf", s.shelf,
+                      'inputmode="numeric" autocomplete="off"') }}
+      {% endfor %}
+      <form method="post" action="/fridge/{{ f.id }}/shelves" class="add">
+        <button class="btn">+ Полка</button>
+      </form>
+
+      <h4>Тест на отключение</h4>
+      <p class="hint">Время по плану. Если выключили или включили в другое время, впишите фактическое.</p>
+      <div class="pair">
+        {{ field("Выключить", "fridge", f.id, "test_off", f.test_off, type="datetime-local") }}
+        {{ field("Включить", "fridge", f.id, "test_on", f.test_on, type="datetime-local") }}
+      </div>
+      {% endif %}
+    </section>
+  {% endfor %}
+  <form method="post" action="/visit/{{ v.id }}/fridges" class="add">
+    <button class="btn primary">+ Холодильник</button>
+  </form>
+
+  {# ---------- схема ---------- #}
+  <h2 class="section" id="scheme">Схема помещений</h2>
+  <section class="card">
+    {% if scheme and scheme.saved %}
+      <p class="ok-line">Схема нарисована, сохранена {{ scheme.saved_at|ru_dt }}.</p>
+    {% elif scheme %}
+      <p class="hint">План загружен, схему ещё не рисовали.</p>
+    {% else %}
+      <p class="hint">Загрузите план от аптеки (Word или фото), отметьте шкафы, холодильники и точки логгеров.
+        Схема встанет в Приложение А протокола и отчёта.</p>
+    {% endif %}
+    <a class="btn primary wide-btn" href="/visit/{{ v.id }}/scheme">Открыть схему</a>
+  </section>
+
+  {# ---------- документы ---------- #}
+  <h2 class="section" id="docs">Документы</h2>
+  <section class="card">
+    <h4>Файлы логгеров</h4>
+    <ul class="links">
+      {% for r in v.rooms %}{% set rn = r.name or "Помещение " ~ loop.index %}{% for p in r.points if p.code or p.logger or p.file_id %}
+        <li>
+          <span>{{ rn }} · {{ p.code }} · {{ p.logger or "—" }}</span>
+          {% if p.file %}
+            <span class="ok">{{ p.file }}</span>
+            <form method="post" action="/point/{{ p.id }}/unfile" class="del" data-confirm="Убрать файл {{ p.file }} с этой точки?">
+              <button class="btn ghost icon" aria-label="Убрать файл" title="Убрать файл">×</button></form>
+          {% else %}<span class="warn">нет файла</span>{% endif %}
+        </li>
+      {% endfor %}{% endfor %}
+      {% for f in v.fridges if not cold %}{% for s in f.shelves if s.shelf or s.logger or s.file_id %}
+        <li>
+          <span>Холодильник №{{ f.number or "?" }} · полка {{ s.shelf or "?" }} · {{ s.logger or "—" }}</span>
+          {% if s.file %}
+            <span class="ok">{{ s.file }}</span>
+            <form method="post" action="/shelf/{{ s.id }}/unfile" class="del" data-confirm="Убрать файл {{ s.file }} с этой полки?">
+              <button class="btn ghost icon" aria-label="Убрать файл" title="Убрать файл">×</button></form>
+          {% else %}<span class="warn">нет файла</span>{% endif %}
+        </li>
+      {% endfor %}{% endfor %}
+    </ul>
+    <p class="hint">Файлы добавляются на экране <a href="/upload">«Загрузка логгеров»</a>.
+      Точка без файла попадёт в отчёт как «н/д».</p>
+
+    {% if problems %}
+      <div class="msg warn">Чтобы собрать документы, заполните:
+{% for p in problems %}• {{ p }}
+{% endfor %}</div>
+    {% endif %}
+    <form method="post" action="/visit/{{ v.id }}/build" class="add">
+      <button class="btn primary" {{ "disabled" if problems }}>Собрать документы</button>
+    </form>
+
+    {% if built %}
+      <h4>Собрано {{ built["собрано"]|ru_dt }}{% if built["режим"] %} · на {{ built["режим"] }}{% endif %}</h4>
+      <ul class="links">
+        {% for d in built["документы"] %}<li><a href="/visit/{{ v.id }}/doc/{{ d|urlencode }}">{{ d }}</a></li>{% endfor %}
+        {% if built["мониторинг"] %}
+          <li><span>Мониторинг (Приложение В): {{ plural(built["мониторинг"]|length, "файл", "файла", "файлов") }}
+            по папкам помещений</span></li>
+        {% endif %}
+      </ul>
+      <form method="get" action="/visit/{{ v.id }}/package.zip" class="add">
+        <button class="btn">Скачать комплект (zip)</button>
+      </form>
+      {% if built["замечания"] %}
+        <div class="msg warn">{{ built["замечания"]|join("\n") }}</div>
+      {% endif %}
+      {% if built["вне нормы"] or built["проверить"] %}
+        <div class="check">
+          <h4>Проверить перед отправкой</h4>
+          {% if built["вне нормы"] %}
+            <p class="bad-head">Вне нормы (цифры логгера, сайт их не менял):</p>
+            <ul class="bad">{% for where, value, rest in built["вне нормы"] %}<li>{{ where }}: <b>{{ value }}</b> {{ rest }}</li>{% endfor %}</ul>
+          {% endif %}
+          {% if built["проверить"] %}
+            <ul>{% for x in built["проверить"] %}<li>{{ x }}</li>{% endfor %}</ul>
+          {% endif %}
+        </div>
+      {% endif %}
+    {% endif %}
+  </section>
+
+  <form method="post" action="/visit/{{ v.id }}/delete" class="danger"
+        data-confirm="Удалить аптеку «{{ v.name or 'Новая аптека' }}» со всеми помещениями и холодильниками?">
+    <button class="btn ghost danger">Удалить аптеку</button>
+  </form>
+{% endblock %}

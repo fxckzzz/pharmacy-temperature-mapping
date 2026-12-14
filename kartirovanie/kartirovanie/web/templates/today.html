@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}{{ "Сегодня" if is_today else title }} · Картирование{% endblock %}
+
+{% block top %}
+  <div class="top-row">
+    <h1>{{ "Сегодня" if is_today else "Аптеки" }}</h1>
+    <span class="top-sub">{{ title }}</span>
+  </div>
+  <nav class="days">
+    <a class="btn ghost" href="/?day={{ prev }}" aria-label="Предыдущий день">‹</a>
+    <form method="get" action="/">
+      <input type="date" name="day" value="{{ day.isoformat() }}" aria-label="Дата"
+             onchange="this.form.submit()">
+    </form>
+    <a class="btn ghost" href="/?day={{ next }}" aria-label="Следующий день">›</a>
+    {% if not is_today %}<a class="btn ghost" href="/">Сегодня</a>{% endif %}
+  </nav>
+{% endblock %}
+
+{% block main %}
+  <form method="post" action="/visits{{ '' if is_today else '?day=' ~ day.isoformat() }}">
+    <button class="btn primary big">+ Новая аптека</button>
+  </form>
+  <div class="actions">
+    <a class="btn" href="/upload">Загрузка логгеров</a>
+    {% if visits %}<a class="btn" href="/day/{{ day.isoformat() }}/documents.zip">Скачать всё за день</a>{% endif %}
+  </div>
+
+  <details class="all" data-src="/visits/all">
+    <summary>Все аптеки</summary>
+    <input type="search" class="all-q" placeholder="Поиск по названию или адресу"
+           aria-label="Поиск аптеки" autocomplete="off" enterkeyhint="search">
+    <div class="all-list"><p class="empty">Загрузка…</p></div>
+  </details>
+
+  {% if visits %}
+    <ul class="visits">
+      {% for v in visits %}
+        <li>
+          <a class="visit" href="/visit/{{ v.id }}">
+            <span class="visit-time">{{ v.started_at|ru_time }}</span>
+            <span class="visit-name">{{ v.name or "Без названия" }}</span>
+            {% if v.address %}<span class="visit-addr">{{ v.address }}</span>{% endif %}
+            <span class="visit-meta">
+              {{ plural(v.rooms_n, "помещение", "помещения", "помещений") }} ·
+              {{ plural(v.fridges_n, "холодильник", "холодильника", "холодильников") }} ·
+              {{ plural(v.loggers_n, "логгер", "логгера", "логгеров") }}
+            </span>
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty">{{ "Сегодня" if is_today else "В этот день" }} аптек нет. Нажмите «Новая аптека», когда приедете на объект.</p>
+  {% endif %}
+  {% if backup_line %}<p class="backup-line{{ ' bad' if '✓' not in backup_line else '' }}">{{ backup_line }}</p>{% endif %}
+{% endblock %}
